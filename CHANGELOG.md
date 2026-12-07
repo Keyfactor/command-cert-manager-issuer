@@ -1,3 +1,8 @@
+# v2.6.4
+## Fixes
+- Fixes an issue where a failing healthcheck could cause the issuer to be reconciled excessively when Command instance is unreachable. This scenario occurs when the healthcheck API response returns a unique value for each failed attempt (e.g. a timestamp or correlation ID).
+- The `Ready` condition message for a failed healthcheck is now a generic, user-friendly message instead of including the detailed error returned by the healthcheck API. The full error text is still logged in the issuer controller logs.
+
 # v2.6.3
 ## Security
 - Updated dependencies to address various security vulnerabilities:

@@ -1,5 +1,5 @@
 /*
-Copyright © 2024 Keyfactor
+Copyright © 2026 Keyfactor
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -36,6 +36,8 @@ import (
 
 const (
 	issuerReadyConditionReason = "command-issuer.IssuerController.Reconcile"
+
+	healthcheckFailed = "Healthcheck failed: unable to verify connectivity to Command. See the issuer controller logs for details."
 )
 
 var (
@@ -92,7 +94,15 @@ func (r *IssuerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res
 	// Always attempt to update the Ready condition
 	defer func() {
 		if err != nil {
-			issuer.GetStatus().SetCondition(ctx, commandissuer.IssuerConditionReady, commandissuer.ConditionFalse, issuerReadyConditionReason, err.Error())
+			msg := err.Error()
+
+			// For healthcheck-related errors, replace the detailed error message with a static, user-friendly message.
+			// This prevents the Reconciler from bypassing the default retry and backoff mechanism provided by the controller-runtime (see issue #93).
+			if errors.Is(err, errHealthCheckerBuilder) || errors.Is(err, errHealthCheckerCheck) {
+				msg = healthcheckFailed
+			}
+
+			issuer.GetStatus().SetCondition(ctx, commandissuer.IssuerConditionReady, commandissuer.ConditionFalse, issuerReadyConditionReason, msg)
 		}
 		if updateErr := r.Status().Update(ctx, issuer); updateErr != nil {
 			err = utilerrors.NewAggregate([]error{err, updateErr})
@@ -140,12 +150,13 @@ func (r *IssuerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("%w: %w", errHealthCheckerCheck, err)
 	}
-	issuer.GetStatus().SetCondition(ctx, commandissuer.IssuerConditionReady, commandissuer.ConditionTrue, "Success", "Health check succeeded")
 
 	metadataSupported, err := checker.CommandSupportsMetadata()
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("%w: %w", errHealthCheckerCheck, err)
 	}
+
+	issuer.GetStatus().SetCondition(ctx, commandissuer.IssuerConditionReady, commandissuer.ConditionTrue, "Success", "Health check succeeded")
 
 	switch {
 	case metadataSupported:
