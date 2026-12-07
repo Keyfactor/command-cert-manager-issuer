@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	commandissuer "github.com/Keyfactor/command-cert-manager-issuer/api/v1alpha1"
 	"github.com/Keyfactor/command-cert-manager-issuer/internal/command"
@@ -142,6 +143,20 @@ func getCondition(t *testing.T, c client.Client, name types.NamespacedName, cond
 	return commandissuer.IssuerCondition{}
 }
 
+// Rewrites every condition's LastTransitionTime to a fixed time in the past,
+// so a test can detect a condition status flip on the next reconcile.
+func ageConditionTransitionTimes(t *testing.T, c client.Client, name types.NamespacedName) {
+	t.Helper()
+	issuer := &commandissuer.Issuer{}
+	require.NoError(t, c.Get(t.Context(), name, issuer))
+
+	aged := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
+	for i := range issuer.Status.Conditions {
+		issuer.Status.Conditions[i].LastTransitionTime = &aged
+	}
+	require.NoError(t, c.Status().Update(t.Context(), issuer))
+}
+
 // TestIssuerReconcileHealthCheckFailureMessage verifies that no upstream error text reaches the
 // Ready condition for any kind of healthcheck failure, while the returned error keeps the detail.
 func TestIssuerReconcileHealthCheckFailureMessage(t *testing.T) {
@@ -213,22 +228,29 @@ func TestIssuerReconcileHealthCheckFailureMessageIsStable(t *testing.T) {
 			checker := &scriptedHealthChecker{}
 			r, c, nn := newHealthCheckStatusTestEnv(t, checker)
 
-			var snapshots []commandissuer.IssuerStatus
-			for attempt := 1; attempt <= 3; attempt++ {
+			// Apply the failure for the first attempt and reconcile to establish the baseline status.
+			// Stamp the LastTransitionTime so future reconciliation attempts can detect any real status flips.
+			setFailure(checker, 1)
+			_, err := reconcileOnce(t, r, nn)
+			require.Error(t, err)
+			ageConditionTransitionTimes(t, c, nn)
+
+			baseline := &commandissuer.Issuer{}
+			require.NoError(t, c.Get(t.Context(), nn, baseline))
+
+			for attempt := 2; attempt <= 3; attempt++ {
 				setFailure(checker, attempt)
 
 				_, err := reconcileOnce(t, r, nn)
 				require.Error(t, err)
 
-				issuer := &commandissuer.Issuer{}
-				require.NoError(t, c.Get(t.Context(), nn, issuer))
-				snapshots = append(snapshots, *issuer.Status.DeepCopy())
-			}
+				current := &commandissuer.Issuer{}
+				require.NoError(t, c.Get(t.Context(), nn, current))
 
-			// Snapshot are compared in full, including LastTransitionTime, Reason and Message
-			// Any difference is a real write to the status subresource.
-			assert.Equal(t, snapshots[0], snapshots[1], "status changed between failed attempt 1 and 2")
-			assert.Equal(t, snapshots[1], snapshots[2], "status changed between failed attempt 2 and 3")
+				// Compared in full, including LastTransitionTime, Reason and Message. Any difference
+				// is a real write to the status subresource.
+				assert.Equal(t, baseline.Status, current.Status, "status changed on failed attempt %d", attempt)
+			}
 		})
 	}
 }

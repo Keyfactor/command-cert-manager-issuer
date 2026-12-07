@@ -150,12 +150,13 @@ func (r *IssuerReconciler) Reconcile(ctx context.Context, req ctrl.Request) (res
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("%w: %w", errHealthCheckerCheck, err)
 	}
-	issuer.GetStatus().SetCondition(ctx, commandissuer.IssuerConditionReady, commandissuer.ConditionTrue, "Success", "Health check succeeded")
 
 	metadataSupported, err := checker.CommandSupportsMetadata()
 	if err != nil {
 		return ctrl.Result{}, fmt.Errorf("%w: %w", errHealthCheckerCheck, err)
 	}
+
+	issuer.GetStatus().SetCondition(ctx, commandissuer.IssuerConditionReady, commandissuer.ConditionTrue, "Success", "Health check succeeded")
 
 	switch {
 	case metadataSupported:
