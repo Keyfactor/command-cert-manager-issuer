@@ -80,7 +80,7 @@ const (
 	logsHint = "logs"
 )
 
-func newHealthCheckStatusTestEnv(t *testing.T, checker *scriptedHealthChecker, objs ...client.Object) (*IssuerReconciler, client.Client, types.NamespacedName) {
+func newHealthCheckStatusTestEnv(t *testing.T, checker *scriptedHealthChecker) (*IssuerReconciler, client.Client, types.NamespacedName) {
 	t.Helper()
 
 	name := types.NamespacedName{Namespace: "ns1", Name: "issuer1"}
@@ -99,7 +99,6 @@ func newHealthCheckStatusTestEnv(t *testing.T, checker *scriptedHealthChecker, o
 			},
 		},
 	}
-	all = append(all, objs...)
 
 	scheme := runtime.NewScheme()
 	require.NoError(t, commandissuer.AddToScheme(scheme))
@@ -277,6 +276,11 @@ func TestIssuerReconcileHealthCheckRecovery(t *testing.T) {
 	// Verify that the Ready condition message indicates a successful health check
 	assert.Equal(t, "Health check succeeded", ready.Message)
 	assert.NotContains(t, ready.Message, upstreamMarker)
+
+	// Recovery must also report the metadata support condition. The scripted checker reports
+	// that the metadata fields are not defined.
+	metadata := getCondition(t, c, nn, commandissuer.IssuerConditionSupportsMetadata)
+	assert.Equal(t, commandissuer.ConditionFalse, metadata.Status)
 }
 
 // While healthcheck failures should be sanitized, configuration errors
